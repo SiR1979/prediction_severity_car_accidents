@@ -82,9 +82,14 @@ jobs:
         package-manager-cache: false
     - name: Test app logic
       run: node --test --test-reporter=tap src/app/test_app_logic.cjs
+  
+  
   docker-ci:
     name: Docker image builds and Compose validation
     runs-on: ubuntu-latest
+
+    env:
+      DVC_LOCAL_STORE: /tmp/dvc-store
 
     steps:
       - name: Checkout repository
@@ -95,9 +100,10 @@ jobs:
         with:
           driver: docker
 
+      - name: Prepare DVC local store
+        run: mkdir -p "$DVC_LOCAL_STORE"
+
       - name: Validate Compose configurations
-        env:
-          DVC_LOCAL_STORE: /tmp/dvc-store
         run: |
           docker compose -f compose.yaml -f compose.api.yaml -f compose.app.yaml config --quiet
           docker compose -f compose.pipeline.yaml config --quiet
