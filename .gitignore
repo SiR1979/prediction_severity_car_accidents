@@ -28,7 +28,7 @@ var/
 
 # PyInstaller
 #  Usually these files are written by a python script from a template
-#  before PyInstaller builds the exe, so as to inject date/other infos into it.
+#  before the exe is written to inject date/other infos into it.
 *.manifest
 *.spec
 
@@ -93,13 +93,9 @@ target/
 *.joblib
 # Copied for local app tests; the app image bakes it in (compose.app.yaml)
 /src/app/example_features.json
-<<<<<<< HEAD
+
 # Local Python virtual environment
 .venv/
-=======
 
 # Airflow run directories (compose.airflow.yaml)
 /data/airflow_runs/
->>>>>>> origin/master
-/data/airflow_runs/
-.venv/
