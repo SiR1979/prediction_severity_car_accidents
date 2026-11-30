@@ -126,7 +126,7 @@ def test_track_records_the_run_with_its_airflow_run_id(dag):
     command = " ".join([stages.RUNTIME_PYTHON, *stages.track_arguments(module.RUN_DIRECTORY, module.CRITERIA, module.TRACKING_URI)])
     assert command in task.bash_command
     assert "tracking_target=none" in task.bash_command
-    assert dag.params["tracking_target"] == "local"
+    assert dag.params["tracking_target"] == "none"
 
 
 def test_dag_tasks_call_the_stage_commands_with_the_runtime_python(dag):

@@ -60,10 +60,13 @@ STAGE_ENVIRONMENT = {"PANDAS_COPY_ON_WRITE": "0", "PYTHONDONTWRITEBYTECODE": "1"
             ),
         ),
         "tracking_target": Param(
-            "local",
+            "none",
             type="string",
             enum=sorted(TRACKING_TARGETS),
-            description="MLflow target of the task track: local (compose.tracking.yaml), dagshub, or none.",
+            description=(
+                "MLflow target of the task track: none (default, nothing recorded), local "
+                "(compose.tracking.yaml and compose.airflow.tracking.yaml), or dagshub."
+            ),
         ),
     },
     tags=["phase-3", "pipeline"],

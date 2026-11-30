@@ -82,8 +82,10 @@ image and the criteria file. It fails if the directory already exists, so no
 run reuses outputs. The three stage tasks then call the commands of `dvc.yaml`
 with this run directory, using the runtime requirements in their own virtual
 environment (`/opt/runtime` in `airflow/Dockerfile`). Tasks are not retried.
-`track` runs after evaluate even when a stage failed and records the run in
-MLflow (next section). `finish` does nothing itself; it needs both evaluate and
+`track` runs after evaluate even when a stage failed. By default
+(`tracking_target=none`) it only logs that tracking is off, so the basic setup
+needs no MLflow; with `local` or `dagshub` it records the run in MLflow (see
+"Track Airflow runs in MLflow"). `finish` does nothing itself; it needs both evaluate and
 track to succeed, so the DAG run fails when the gate fails or the run could not
 be recorded.
 
@@ -149,23 +151,26 @@ A failed gate shows up in three places:
 - Run directory: `acceptance_report.json` with `gate_status: failed` and
   `model_quality_approval: NOT_ESTABLISHED`.
 
-- MLflow: the run of this Airflow run has status `FAILED`, tag
+- MLflow (only with `tracking_target` `local` or `dagshub`): the run of this
+  Airflow run has status `FAILED`, tag
   `gate_status=failed` and `failed_stage=evaluate`.
 
 A stage error (exit code 2) also fails the task; its log shows the exception
-instead of the gate checks. `track` still records the run as `FAILED` with the
+instead of the gate checks. With tracking on, `track` still records the run as `FAILED` with the
 outputs that exist and `failed_stage` set to the stage that did not complete.
 
 ### Track Airflow runs in MLflow
 
 The task `track` calls `python -m src.tracking.track_stage_run` in the runtime
-environment. The parameter `tracking_target` selects where it records:
+environment. The parameter `tracking_target` selects where it records. Tracking
+is off by default, so a normal Airflow run needs neither MLflow nor the
+tracking overlay; select `local` explicitly for the tracking demo:
 
 | `tracking_target` | MLflow | Needs |
 | --- | --- | --- |
-| `local` (default) | `http://mlflow:5000`, the service of `compose.tracking.yaml` | MLflow running and `compose.airflow.tracking.yaml` |
+| `local` | `http://mlflow:5000`, the service of `compose.tracking.yaml` | MLflow running and `compose.airflow.tracking.yaml` |
 | `dagshub` | `https://dagshub.com/SiR1979/prediction_severity_car_accidents.mlflow` | `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` in the shell that starts Airflow, and `compose.airflow.tracking.yaml` |
-| `none` | nothing recorded; `track` only logs that tracking is off | – |
+| `none` (default) | nothing recorded; `track` only logs that tracking is off | – |
 
 Start MLflow first, then Airflow with the tracking overlay, which connects the
 scheduler to the MLflow network `car-accident_default` and passes the DagsHub
