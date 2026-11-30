@@ -66,7 +66,7 @@ jobs:
         docker run --rm --entrypoint bash -e REQUIRE_AIRFLOW=1 -v "$PWD:/repo:ro" car-accident-airflow:local -c '
           set -e
           pip install --quiet --user pytest==8.4.2
-          cp -r /repo/airflow /repo/src /repo/dvc.yaml /repo/compose.airflow.yaml /repo/pytest.ini /tmp/
+          cp -r /repo/airflow /repo/src /repo/dvc.yaml /repo/compose.airflow.yaml /repo/compose.airflow.tracking.yaml /repo/pytest.ini /tmp/
           cd /tmp
           python -m pytest -q -p no:cacheprovider src/test_airflow_dag.py'
 
