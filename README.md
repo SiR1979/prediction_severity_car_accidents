@@ -17,6 +17,7 @@ Components
 | --- | --- | --- |
 | Stage pipeline prepare → train → evaluate | `dvc.yaml`, `src/pipeline_stages.py` | [docs/orchestration.md](docs/orchestration.md) |
 | One container per stage | `compose.pipeline.yaml` | [docs/orchestration.md](docs/orchestration.md) |
+| Windows DVC run with local MLflow tracking | [`scripts/run_dvc_tracked_pipeline.ps1`](scripts/run_dvc_tracked_pipeline.ps1) | [Windows DVC quick start](#windows-dvc-run-with-local-mlflow) |
 | Airflow DAG for the stages, started manually, with MLflow tracking per run | `compose.airflow.yaml`, `compose.airflow.tracking.yaml`, `airflow/`, `src/tracking/track_stage_run.py` | [docs/orchestration.md](docs/orchestration.md#run-with-airflow) |
 | Evaluation and quality gate | `src/evaluate_run.py`, `src/accept_run.py`, `src/acceptance_criteria.json` | [docs/evaluation.md](docs/evaluation.md) |
 | Data and model versioning (DVC, DagsHub remote) | `.dvc/config`, `versioning/`, `dvc.lock` | [docs/versioning.md](docs/versioning.md) |
@@ -84,6 +85,23 @@ see [Run with Airflow](docs/orchestration.md#run-with-airflow).
 
 - Tracked runs on the local or DagsHub MLflow server: [docs/tracking.md](docs/tracking.md)
 - Prediction API on port 8000 and browser app on port 8080: [docs/local-app.md](docs/local-app.md)
+
+#### Windows DVC run with local MLflow
+
+Use PowerShell 7.2 or later, the Python environment from step 1 and the
+four reference CSV files from step 2. Start the local MLflow server at
+`http://127.0.0.1:5000` using the [tracking guide](docs/tracking.md).
+From the repository root, run the launcher with the paths to your Python
+executable and raw data directory.
+
+    .\scripts\run_dvc_tracked_pipeline.ps1 `
+        -PythonExe .\.venv\Scripts\python.exe `
+        -RawDirectory .\data\raw
+
+The launcher runs `dvc repro` from an isolated snapshot of the current
+commit and records the result in local MLflow when the run produces the
+required outputs. The [launcher header](scripts/run_dvc_tracked_pipeline.ps1)
+describes the exit codes and early preparation failures.
 
 Tests
 ------------
