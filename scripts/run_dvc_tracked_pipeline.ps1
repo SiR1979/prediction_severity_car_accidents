@@ -3,6 +3,14 @@
 Run the committed DVC pipeline in a fresh directory and record its outcome
 in local MLflow. Use a Windows Python environment with the repository's
 runtime requirements and DVC 3.67.1 installed.
+
+Exit code 3 means both dvc repro and the MLflow recorder returned non-zero.
+If only one command returns 3, the launcher returns 1. The original codes
+are printed for the commands that ran.
+
+If prepare fails before data/pipeline exists, the launcher warns and
+returns a pipeline failure. The MLflow recorder requires that directory
+and is skipped in this case.
 #>
 [CmdletBinding()]
 param(
@@ -13,6 +21,21 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+
+function Get-DvcLauncherExitCode {
+    param([int]$DvcExit, [int]$TrackingExit = 0)
+
+    $combinedFailureExitCode = 3
+    if ($DvcExit -ne 0 -and $TrackingExit -ne 0) {
+        return $combinedFailureExitCode
+    }
+
+    $exitCode = if ($DvcExit -ne 0) { $DvcExit } else { $TrackingExit }
+    if ($exitCode -eq $combinedFailureExitCode) {
+        return 1
+    }
+    return $exitCode
+}
 
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $python = (Get-Item -LiteralPath $PythonExe).FullName
@@ -43,6 +66,13 @@ foreach ($name in @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FIL
 $sourceCommit = git --no-replace-objects -C $repository rev-parse --verify HEAD
 if ($LASTEXITCODE -ne 0 -or $sourceCommit -cnotmatch '^[0-9a-f]{40}$') {
     throw 'Could not identify the pipeline source commit.'
+}
+$workingTreeStatus = git --no-optional-locks --no-replace-objects -C $repository status --porcelain=v1 --untracked-files=normal
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning 'Could not check the working tree status. This run uses the committed HEAD snapshot.'
+}
+elseif ($workingTreeStatus) {
+    Write-Warning 'The working tree has uncommitted changes. This run uses the committed HEAD snapshot.'
 }
 $version = & $python -m dvc --version
 if ($LASTEXITCODE -ne 0 -or $version -ne '3.67.1') {
@@ -113,13 +143,12 @@ try {
     $trackingExit = $LASTEXITCODE
     Write-Output "TRACKING_EXIT_CODE=$trackingExit"
 
-    if ($dvcExit -ne 0) { exit $dvcExit }
-    exit $trackingExit
+    exit (Get-DvcLauncherExitCode -DvcExit $dvcExit -TrackingExit $trackingExit)
 }
 catch {
     if ($null -ne $dvcExit -and $dvcExit -ne 0) {
         Write-Warning $_.Exception.Message
-        exit $dvcExit
+        exit (Get-DvcLauncherExitCode -DvcExit $dvcExit)
     }
     throw
 }

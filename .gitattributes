@@ -13,3 +13,4 @@
 /requirements-runtime.txt text eol=lf
 /src/acceptance_criteria.json text eol=lf
 /scripts/run_staged_tracked_pipeline.ps1 text eol=lf
+/scripts/run_dvc_tracked_pipeline.ps1 text eol=lf
