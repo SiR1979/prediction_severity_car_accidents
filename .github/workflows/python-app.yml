@@ -90,6 +90,9 @@ jobs:
     env:
       DVC_LOCAL_STORE: /tmp/dvc-store
 
+      # Non-secret placeholder for Compose validation and image builds only.
+      PREDICTION_API_KEY: ci-only-placeholder-not-a-real-secret
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
