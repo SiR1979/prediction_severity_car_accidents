@@ -10,6 +10,8 @@ services:
         COPY src/models/test_features.json /app/src/app/example_features.json
     working_dir: /app
     command: ["python", "-m", "uvicorn", "src.app.service:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1", "--no-access-log"]
+    environment:
+      PREDICTION_API_KEY: ${PREDICTION_API_KEY:?PREDICTION_API_KEY is required}
     depends_on:
       api:
         condition: service_healthy
