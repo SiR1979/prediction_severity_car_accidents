@@ -1,6 +1,7 @@
-"""Serve a local prepared-feature form and forward requests to the existing API."""
+"""Serve a local prepared-feature form and securely forward requests to the API."""
 
 import json
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,23 +11,54 @@ from fastapi.responses import FileResponse
 
 HERE = Path(__file__).resolve().parent
 MAX_BODY_BYTES = 16384
-STATIC_FILES = {"app.js": "text/javascript", "styles.css": "text/css"}
+API_KEY_HEADER = "X-API-Key"
+
+STATIC_FILES = {
+    "app.js": "text/javascript",
+    "styles.css": "text/css",
+}
 
 
-def create_app(example_path=None, transport=None, api_url="http://api:8000"):
-    example = Path(example_path) if example_path is not None else HERE / "example_features.json"
+def create_app(
+    example_path=None,
+    transport=None,
+    api_url="http://api:8000",
+    api_key=None,
+):
+    example = (
+        Path(example_path)
+        if example_path is not None
+        else HERE / "example_features.json"
+    )
+
+    configured_api_key = (
+        api_key
+        if api_key is not None
+        else os.getenv("PREDICTION_API_KEY", "")
+    )
 
     @asynccontextmanager
     async def lifespan(app):
+        if not configured_api_key:
+            raise RuntimeError("PREDICTION_API_KEY is required.")
+
         async with httpx.AsyncClient(
-            base_url=api_url, timeout=httpx.Timeout(30, connect=5),
-            follow_redirects=False, trust_env=False, transport=transport,
+            base_url=api_url,
+            timeout=httpx.Timeout(30, connect=5),
+            follow_redirects=False,
+            trust_env=False,
+            transport=transport,
         ) as client:
             app.state.client = client
             yield
 
-    app = FastAPI(title="Road Accident Local Application", lifespan=lifespan,
-                  docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="Road Accident Local Application",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
 
     @app.middleware("http")
     async def response_headers(request, call_next):
@@ -40,30 +72,66 @@ def create_app(example_path=None, transport=None, api_url="http://api:8000"):
         return response
 
     async def forward(request, path, body=None):
-        headers = {"Content-Type": "application/json"} if body is not None else None
+        headers = None
+
+        if body is not None:
+            headers = {
+                "Content-Type": "application/json",
+                API_KEY_HEADER: configured_api_key,
+            }
+
         try:
             upstream = await request.app.state.client.request(
-                "POST" if body is not None else "GET", path, content=body, headers=headers,
+                "POST" if body is not None else "GET",
+                path,
+                content=body,
+                headers=headers,
             )
         except httpx.RequestError:
-            raise HTTPException(503, "Prediction API is unavailable. Check the local services.") from None
-        if upstream.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
-            raise HTTPException(502, "Unexpected response from the prediction API.")
-        return Response(upstream.content, status_code=upstream.status_code, media_type="application/json")
+            raise HTTPException(
+                503,
+                "Prediction API is unavailable. Check the local services.",
+            ) from None
+
+        if (
+            upstream.headers.get("content-type", "").split(";", 1)[0].lower()
+            != "application/json"
+        ):
+            raise HTTPException(
+                502,
+                "Unexpected response from the prediction API.",
+            )
+
+        return Response(
+            upstream.content,
+            status_code=upstream.status_code,
+            media_type="application/json",
+        )
 
     @app.get("/")
     def index():
-        return FileResponse(HERE / "index.html", media_type="text/html")
+        return FileResponse(
+            HERE / "index.html",
+            media_type="text/html",
+        )
 
     @app.get("/static/{name}")
     def static_file(name: str):
         if name not in STATIC_FILES:
             raise HTTPException(404, "File not found.")
-        return FileResponse(HERE / name, media_type=STATIC_FILES[name])
+
+        return FileResponse(
+            HERE / name,
+            media_type=STATIC_FILES[name],
+        )
 
     @app.get("/api/example")
     def reference_example():
-        return {"features": json.loads(example.read_text(encoding="utf-8"))}
+        return {
+            "features": json.loads(
+                example.read_text(encoding="utf-8")
+            )
+        }
 
     @app.get("/health/live")
     def live():
@@ -76,15 +144,35 @@ def create_app(example_path=None, transport=None, api_url="http://api:8000"):
 
     @app.post("/api/predict")
     async def predict(request: Request):
-        if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
-            raise HTTPException(415, "Content-Type application/json is required.")
+
+        if (
+            request.headers.get("content-type", "")
+            .split(";", 1)[0].lower()
+            != "application/json"
+        ):
+            raise HTTPException(
+                415,
+                "Content-Type application/json is required.",
+            )
+
         body = bytearray()
+
         async for chunk in request.stream():
             body.extend(chunk)
+
             if len(body) > MAX_BODY_BYTES:
-                raise HTTPException(413, "Request body exceeds 16384 bytes.")
-        # Preserve bytes so the API can reject duplicates, malformed JSON and invalid values.
-        return await forward(request, "/predict", bytes(body))
+                raise HTTPException(
+                    413,
+                    "Request body exceeds 16384 bytes.",
+                )
+
+        # Preserve the original bytes so that the API can reject
+        # duplicate keys, malformed JSON and invalid feature values.
+        return await forward(
+            request,
+            "/predict",
+            bytes(body),
+        )
 
     return app
 
