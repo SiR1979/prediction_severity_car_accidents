@@ -102,10 +102,17 @@ def create_app(
                 "Unexpected response from the prediction API.",
             )
 
+        # Preserve the Retry-After header when the API returns HTTP 429.
+        response_headers = {}
+
+        if "retry-after" in upstream.headers:
+            response_headers["Retry-After"] = upstream.headers["retry-after"]
+
         return Response(
             upstream.content,
             status_code=upstream.status_code,
             media_type="application/json",
+            headers=response_headers,
         )
 
     @app.get("/")

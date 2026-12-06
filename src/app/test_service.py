@@ -175,6 +175,21 @@ class GatewayTests(unittest.TestCase):
                     response.json(),
                     {"detail": "API rejected request."},
                 )
+    def test_rate_limit_retry_after_header_is_preserved(self):
+        self.reply = lambda request: httpx.Response(
+            429,
+            json={"detail": "Rate limit exceeded. Please try again later."},
+            headers={"Retry-After": "30"},
+        )
+
+        response = self.client.post(
+            "/api/predict",
+            content=b"{}",
+            headers={"Content-Type": "application/json"},
+        )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers.get("retry-after"), "30")
 
     def test_local_media_type_and_body_limit(self):
         response = self.client.post(
