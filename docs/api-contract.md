@@ -103,7 +103,28 @@ the key.
 readiness, model hash and contract version, or 503. Readiness is not model
 quality approval. Interactive documentation is disabled for this narrow manual
 JSON interface. Request records are not logged and access logging is disabled.
+### Direct API request example
 
+For a direct request to the local API, provide the API key using the `X-API-Key` header.
+
+First, load the local environment variables:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+Then send a prediction request:
+
+```bash
+curl http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: ${PREDICTION_API_KEY}" \
+  -d @request.json
+```
+
+The `request.json` file must contain a valid prepared-feature request. Never hardcode or commit the API key.
 ## Artifact and runtime
 
 Local selection:

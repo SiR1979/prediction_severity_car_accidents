@@ -65,6 +65,34 @@ has no dataset, model or repository bind mounts. Only `127.0.0.1:8080` is publis
 on Windows. The existing API continues to publish `127.0.0.1:8000` and retains
 its selected read-only artifact. API and workspace configuration are preserved.
 
+## API key configuration
+
+Both the API and application services require `PREDICTION_API_KEY`.
+
+For a new local setup, create a `.env` file in the project root and generate a random API key:
+
+```bash
+openssl rand -hex 32
+```
+
+Add the generated value to `.env`:
+
+```env
+PREDICTION_API_KEY=your-generated-secret-key
+```
+
+The `.env` file is local configuration and must never be committed to Git.
+
+Verify that Git ignores it:
+
+```bash
+git check-ignore .env
+```
+
+Docker Compose automatically reads the `.env` file when running commands from the project root.
+
+The same API key is passed to both the API and application containers. The application gateway uses it for server-side authentication when forwarding prediction requests.
+
 After successful installation, subsequent local starts use:
 
 ```powershell
