@@ -49,17 +49,82 @@ artifact identity) and `contract_version` (`prepared-features-v1`).
 | --- | --- |
 | 200 | Successful prediction or successful health check |
 | 400 | Invalid UTF-8 JSON, including nonstandard NaN/Infinity tokens |
+| 401 | Missing or invalid API key |
 | 413 | Request body exceeds 16384 bytes |
 | 415 | Content type is not application/json |
 | 422 | Invalid feature structure, duplicate keys or unsupported numeric values |
-| 503 | Model initialization failed; predictions remain unavailable |
+| 429 | Authenticated client exceeded the configured rate limit |
 | 500 | Unexpected prediction failure; no internal details are returned |
+| 503 | Model initialization failed; predictions remain unavailable |
+
+## Authentication and rate limiting
+
+The `POST /predict` endpoint requires an API key in the `X-API-Key`
+HTTP header.
+
+The API reads the key from the `PREDICTION_API_KEY` environment
+variable during startup. Startup fails if the variable is missing
+or empty. Credential values are not logged.
+
+Missing or invalid credentials receive HTTP 401. Authentication
+uses `secrets.compare_digest` for credential comparison.
+
+The `/health/live` and `/health/ready` endpoints remain accessible
+without authentication so Docker health checks can operate.
+
+The local application gateway reads the same environment variable
+and attaches its server-side key when forwarding prediction requests.
+It does not forward credentials supplied by browser clients.
+
+Rate limiting uses a process-local sliding window. The default
+limit is 60 authenticated requests per client IP within 60 seconds.
+Requests exceeding this limit receive HTTP 429 and a `Retry-After`
+header. Requests rejected by authentication do not consume the
+rate-limit allowance.
+
+The request-size limit remains 16384 bytes. Authentication and
+rate limiting are checked before model availability, content-type
+validation and feature parsing.
+
+The current demonstration runs one API worker. Rate-limit counters
+are held in application memory and reset on process restart.
+Requests forwarded through the single application gateway share
+the gateway's client-IP rate-limit bucket. This is not a distributed
+rate limiter and is not suitable as a production multi-instance
+solution without a shared store and an appropriate client identity
+strategy.
+
+The API key is kept in the local `.env` file, which is excluded
+from Git. Docker Compose passes it to both service containers
+through their environment configuration. Never commit or log
+the key.
 
 `GET /health/live` reports process availability. `GET /health/ready` returns
 readiness, model hash and contract version, or 503. Readiness is not model
 quality approval. Interactive documentation is disabled for this narrow manual
 JSON interface. Request records are not logged and access logging is disabled.
+### Direct API request example
 
+For a direct request to the local API, provide the API key using the `X-API-Key` header.
+
+First, load the local environment variables:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+Then send a prediction request:
+
+```bash
+curl http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: ${PREDICTION_API_KEY}" \
+  -d @request.json
+```
+
+The `request.json` file must contain a valid prepared-feature request. Never hardcode or commit the API key.
 ## Artifact and runtime
 
 Local selection:
@@ -90,8 +155,11 @@ resolved at build time. The model runtime uses scikit-learn 1.7.2. Source change
 require rebuilding the API image. `workspace` remains available unchanged.
 
 The Windows host exposes only `127.0.0.1:8000`. Container port 8000 is used on
-the Compose network. There is no authentication, TLS or public deployment;
-those require a separately agreed access and release policy.
+the Compose network. API-key authentication and process-local rate limiting protect
+the local prediction endpoint. The demonstration remains limited
+to loopback host bindings and does not provide TLS or public
+deployment. Any external deployment requires a separately agreed
+network, TLS, credential-management and release policy.
 
 ## Verification and local operation
 
@@ -111,3 +179,17 @@ Start an existing built service with:
 Level 1 remains incomplete. Integrated model acceptance, tracking, versioned
 delivery, triggers and monitoring beyond local health checks remain open.
 Level 2 remains a separate extension.
+
+## Performance benchmarking
+
+The local benchmark script is:
+
+`scripts/benchmark_prediction_api.py`
+
+Run it while the API container is healthy:
+
+```bash
+python scripts/benchmark_prediction_api.py \
+  --requests 40 \
+  --concurrency 8
+```

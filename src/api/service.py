@@ -6,6 +6,9 @@ import logging
 import math
 import os
 import re
+import secrets
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
@@ -25,12 +28,48 @@ FEATURES = (
     "nb_victim", "nb_vehicules",
 )
 MAX_BODY_BYTES = 16384
+API_KEY_HEADER = "X-API-Key"
+RATE_LIMIT_REQUESTS = 60
+RATE_LIMIT_WINDOW_SECONDS = 60.0
 FLOAT32_MAX = float(np.finfo(np.float32).max)
 LOGGER = logging.getLogger(__name__)
 
 
 class DuplicateKey(ValueError):
-    """Signal duplicate JSON object keys."""
+     """Signal duplicate JSON object keys."""
+class SlidingWindowRateLimiter:
+    """Limit requests per client within a rolling time window."""
+
+    def __init__(self, max_requests, window_seconds):
+        if max_requests < 1 or window_seconds <= 0:
+            raise ValueError("Invalid rate-limit configuration.")
+
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self.requests = defaultdict(deque)
+        self.lock = Lock()
+
+    def check(self, client_id):
+        now = time.monotonic()
+
+        with self.lock:
+            timestamps = self.requests[client_id]
+            cutoff = now - self.window_seconds
+
+            # Remove requests that are outside the current time window.
+            while timestamps and timestamps[0] <= cutoff:
+                timestamps.popleft()
+
+            # Reject the request if the limit has already been reached.
+            if len(timestamps) >= self.max_requests:
+                retry_after = self.window_seconds - (
+                    now - timestamps[0]
+                )
+                return max(1, math.ceil(retry_after))
+
+            # Record the current request.
+            timestamps.append(now)
+            return None
 
 
 def unique_object(pairs):
@@ -96,20 +135,41 @@ def load_checked_model(path, expected_hash):
     return model, digest
 
 
-def create_app(model_path=None, model_sha256=None):
+def create_app(
+    model_path=None,
+    model_sha256=None,
+    api_key=None,
+    rate_limit_requests=RATE_LIMIT_REQUESTS,
+    rate_limit_window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+):
     path = model_path if model_path is not None else os.getenv("MODEL_PATH", "")
     expected = model_sha256 if model_sha256 is not None else os.getenv("MODEL_SHA256", "")
 
+    configured_api_key = (
+        api_key if api_key is not None
+        else os.getenv("PREDICTION_API_KEY", "")
+    )
+
     @asynccontextmanager
     async def lifespan(app):
+        if not configured_api_key:
+            raise RuntimeError("PREDICTION_API_KEY is required.")
+
+        app.state.api_key = configured_api_key
+        app.state.rate_limiter = SlidingWindowRateLimiter(
+            max_requests=rate_limit_requests,
+            window_seconds=rate_limit_window_seconds,
+    )
         app.state.model = None
         app.state.model_sha256 = None
         app.state.lock = Lock()
+
         try:
             app.state.model, app.state.model_sha256 = load_checked_model(path, expected)
         except Exception as error:
             # Do not log input records, credential values or filesystem details.
             LOGGER.error("Model initialization rejected (%s).", type(error).__name__)
+
         yield
         app.state.model = None
 
@@ -136,23 +196,58 @@ def create_app(model_path=None, model_sha256=None):
 
     @app.post("/predict")
     async def predict_endpoint(request: Request):
+
+        # 1. Authenticate the request
+        provided_api_key = request.headers.get(API_KEY_HEADER, "")
+
+        if not secrets.compare_digest(
+            provided_api_key.encode("utf-8"),
+            app.state.api_key.encode("utf-8"),
+        ):
+            raise HTTPException(401, "Missing or invalid API key.")
+
+        # 2. Check rate limit
+        client_id = (
+            request.client.host
+            if request.client is not None
+            else "unknown"
+        )
+
+        retry_after = app.state.rate_limiter.check(client_id)
+
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded. Please try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        # 3. Check model availability
         if app.state.model is None:
             raise HTTPException(503, "Model unavailable.")
         if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
             raise HTTPException(415, "Content-Type application/json is required.")
+
         body = bytearray()
+
         async for chunk in request.stream():
             body.extend(chunk)
             if len(body) > MAX_BODY_BYTES:
                 raise HTTPException(413, "Request body exceeds 16384 bytes.")
+
         frame = parse_features(bytes(body))
+
         try:
             code = await run_in_threadpool(predict, frame)
         except Exception as error:
             LOGGER.error("Prediction failed (%s).", type(error).__name__)
             raise HTTPException(500, "Prediction failed.") from None
-        return {"prediction_code": code, "model_sha256": app.state.model_sha256,
-                "contract_version": CONTRACT_VERSION}
+
+        return {
+            "prediction_code": code,
+            "model_sha256": app.state.model_sha256,
+            "contract_version": CONTRACT_VERSION,
+        }
 
     return app
 
