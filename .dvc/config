@@ -6,3 +6,7 @@
     type = copy
 ['remote "dagshub"']
     url = https://dagshub.com/SiR1979/prediction_severity_car_accidents.dvc
+['remote "r2"']
+    url = s3://prediction-severity-car-accidents/dvc-cache
+    endpointurl = https://644849e8f810f02726d44238bcc96fbe.eu.r2.cloudflarestorage.com
+    region = auto
