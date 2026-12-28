@@ -1,5 +1,5 @@
 [core]
-    remote = dagshub
+    remote = r2
     analytics = false
     autostage = false
 [cache]
